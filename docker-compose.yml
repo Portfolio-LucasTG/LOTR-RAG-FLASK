@@ -1,0 +1,32 @@
+name: lotr-rag-flask
+
+services:
+  back:
+    build: ./back
+    env_file: .env
+    ports:
+      - "5001:5000"          # exposto só para testar a API direto (curl, Postman)
+    volumes:
+      - ./datasets:/app/datasets:ro                # livros (somente leitura)
+      - ./chroma_db:/app/chroma_db                 # banco vetorial persistido
+      - hf_cache:/root/.cache/huggingface          # cache do modelo de embedding
+    extra_hosts:
+      - "host.docker.internal:host-gateway"        # permite usar Ollama rodando na máquina host
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15m    # tempo para a primeira ingestão
+
+  front:
+    build: ./front
+    ports:
+      - "5000:5000"
+    environment:
+      BACK_URL: http://back:5000
+    depends_on:
+      - back
+
+volumes:
+  hf_cache:

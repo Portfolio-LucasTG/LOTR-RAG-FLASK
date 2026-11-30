@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LOTR RAG — Chat</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; height: 100vh; display: flex; flex-direction: column;
+      font-family: system-ui, sans-serif; background: #f4f1ea; color: #222;
+    }
+    header { padding: 12px 20px; background: #2f3b2f; color: #f4f1ea; }
+    header h1 { margin: 0; font-size: 18px; }
+    header p { margin: 2px 0 0; font-size: 13px; opacity: .8; }
+    #messages {
+      flex: 1; overflow-y: auto; padding: 20px; width: 100%; max-width: 800px; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .msg { padding: 10px 14px; border-radius: 10px; line-height: 1.45; white-space: pre-wrap; max-width: 85%; }
+    .user { align-self: flex-end; background: #2f3b2f; color: #fff; }
+    .bot { align-self: flex-start; background: #fff; border: 1px solid #ddd; }
+    .error { align-self: flex-start; background: #fdecea; border: 1px solid #f5c2bd; color: #8a1c13; }
+    .pending { opacity: .6; font-style: italic; }
+    details { margin-top: 10px; font-size: 13px; white-space: normal; }
+    summary { cursor: pointer; color: #555; }
+    details ol { padding-left: 20px; }
+    details li { margin-bottom: 8px; }
+    .src-title { font-weight: 600; }
+    .src-excerpt { color: #555; }
+    form { display: flex; gap: 8px; padding: 12px 20px 20px; width: 100%; max-width: 800px; margin: 0 auto; }
+    textarea { flex: 1; height: 48px; padding: 10px; resize: none; font: inherit; border: 1px solid #ccc; border-radius: 8px; }
+    button { padding: 0 18px; border: 0; border-radius: 8px; background: #2f3b2f; color: #fff; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>LOTR RAG</h1>
+    <p>Pergunte sobre O Senhor dos Anéis. As respostas usam trechos dos livros como contexto.</p>
+  </header>
+
+  <div id="messages"></div>
+
+  <form id="form">
+    <textarea id="input" placeholder="Ex.: Como Boromir morre?  (Enter envia, Shift+Enter quebra linha)" autofocus></textarea>
+    <button id="send" type="submit">Enviar</button>
+  </form>
+
+  <script>
+    const messages = document.getElementById("messages");
+    const form = document.getElementById("form");
+    const input = document.getElementById("input");
+    const send = document.getElementById("send");
+
+    function scrollToEnd() {
+      messages.scrollTop = messages.scrollHeight;
+    }
+
+    function addMessage(text, cls) {
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      div.textContent = text;
+      messages.appendChild(div);
+      scrollToEnd();
+      return div;
+    }
+
+    function addSources(div, sources) {
+      if (!sources || !sources.length) return;
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = `Trechos usados (${sources.length})`;
+      const list = document.createElement("ol");
+      for (const s of sources) {
+        const item = document.createElement("li");
+        const title = document.createElement("div");
+        title.className = "src-title";
+        title.textContent = `${s.book} — ${s.chapter}`;
+        const excerpt = document.createElement("div");
+        excerpt.className = "src-excerpt";
+        excerpt.textContent = s.excerpt;
+        item.append(title, excerpt);
+        list.appendChild(item);
+      }
+      details.append(summary, list);
+      div.appendChild(details);
+      scrollToEnd();
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = input.value.trim();
+      if (!message) return;
+
+      addMessage(message, "user");
+      input.value = "";
+      send.disabled = true;
+      const pending = addMessage("Consultando os livros...", "bot pending");
+
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+        const data = await response.json().catch(() => ({}));
+        pending.remove();
+        if (response.ok) {
+          addSources(addMessage(data.answer, "bot"), data.sources);
+        } else {
+          addMessage(data.error || `Erro HTTP ${response.status}`, "error");
+        }
+      } catch (err) {
+        pending.remove();
+        addMessage("Não foi possível conectar ao servidor.", "error");
+      } finally {
+        send.disabled = false;
+        input.focus();
+      }
+    });
+
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
+  </script>
+</body>
+</html>
